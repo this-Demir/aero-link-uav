@@ -3,6 +3,7 @@
   <component name="ProjectModuleManager">
     <modules>
       <module fileurl="file://$PROJECT_DIR$/AERO-LINK.iml" filepath="$PROJECT_DIR$/AERO-LINK.iml" />
+      <module fileurl="file://$PROJECT_DIR$/Aero-View-Vulkan/Aero-View-Vulkan.iml" filepath="$PROJECT_DIR$/Aero-View-Vulkan/Aero-View-Vulkan.iml" />
       <module fileurl="file://$PROJECT_DIR$/aero-drone/aero-drone.iml" filepath="$PROJECT_DIR$/aero-drone/aero-drone.iml" />
       <module fileurl="file://$PROJECT_DIR$/aero-gcs/aero-gcs.iml" filepath="$PROJECT_DIR$/aero-gcs/aero-gcs.iml" />
     </modules>

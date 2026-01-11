@@ -61,7 +61,7 @@ public class TelemetryServer {
                 // 2. Encrypt using Phase 1 CryptoEngine
                 String encryptedData = CryptoEngine.encrypt(rawData);
 
-                //System.out.println(encryptedData);
+                System.out.println(encryptedData);
 
                 // 3. Send over the wire
                 out.println(encryptedData);
