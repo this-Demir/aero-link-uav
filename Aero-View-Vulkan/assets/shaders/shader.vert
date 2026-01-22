@@ -1,25 +1,26 @@
 #version 450
 
-layout(push_constant) uniform PushConstants {
-    mat4 mvp; // Model * View * Projection
-} pc;
+layout(binding = 0) uniform UniformBufferObject {
+    mat4 mvp;
+    mat4 model; // Işık hesabı için Model matrisine ihtiyacımız var (Engine.java'da ekleyeceğiz)
+} ubo;
 
-layout(location = 0) out vec3 fragColor;
+layout(location = 0) in vec3 inPosition;
+layout(location = 1) in vec3 inColor;
+layout(location = 2) in vec3 inNormal;
 
-// 3D Piramit koordinatları (X, Y, Z)
-vec3 positions[4] = vec3[](
-vec3(0.0, -0.5, 0.0),   // Üst
-vec3(0.5, 0.5, 0.5),    // Sağ alt arka
-vec3(-0.5, 0.5, 0.5),   // Sol alt arka
-vec3(0.0, 0.5, -0.5)    // Ön alt
-);
-
-vec3 colors[4] = vec3[](
-vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0),
-vec3(0.0, 0.0, 1.0), vec3(1.0, 1.0, 0.0)
-);
+layout(location = 0) out vec3 fragPos;   // Yüzeyin dünyadaki pozisyonu
+layout(location = 1) out vec3 fragNormal;// Yüzeyin normali
+layout(location = 2) out vec3 fragColor; // Obje rengi
 
 void main() {
-    gl_Position = pc.mvp * vec4(positions[gl_VertexIndex], 1.0);
-    fragColor = colors[gl_VertexIndex];
+    // Dünyadaki pozisyonu hesapla (Rotasyonlar dahil)
+    // Not: Java tarafında UBO yapısını güncellememiz gerekecek!
+    // Şimdilik basit MVP ile devam edelim, ışığı View Space'de çözeriz.
+
+    gl_Position = ubo.mvp * vec4(inPosition, 1.0);
+
+    fragPos = vec3(ubo.model * vec4(inPosition, 1.0));
+    fragNormal = mat3(transpose(inverse(ubo.model))) * inNormal; // Normal Matrix
+    fragColor = inColor;
 }

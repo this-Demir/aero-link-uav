@@ -1,0 +1,147 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+struct Vertex {
+    vec3 pos;
+    float pad;
+};
+
+struct Material {
+    vec3 albedo;
+    float type;
+};
+
+
+struct LinearBVHNode {
+    vec3 bbox_min; float pad1;
+    vec3 bbox_max; float pad2;
+    int data;
+    int count;
+};
+
+// --- Bindingler ---
+layout(rgba8, set = 0, binding = 0) uniform image2D resultImage;
+layout(std430, set = 0, binding = 1) buffer TriangleBuffer { Vertex vertices[]; } triBuf;
+layout(std430, set = 0, binding = 2) buffer MaterialBuffer { Material materials[]; } matBuf;
+layout(std430, set = 0, binding = 3) buffer BVHBuffer { LinearBVHNode nodes[]; } bvhBuf;
+
+layout(std140, set = 0, binding = 4) uniform CameraUBO {
+    vec3 origin;            // offset 0
+    vec3 lower_left_corner; // offset 16 (vec3 olduğu için 16'ya hizalanır)
+    vec3 horizontal;        // offset 32
+    vec3 vertical;          // offset 48
+    int frameCount;         // offset 64
+} cam;
+
+layout(push_constant) uniform Constants {
+    int numTriangles;
+} constants;
+
+struct Ray { vec3 origin; vec3 dir; };
+const float T_MIN = 0.001;
+const float T_MAX = 10000.0;
+
+bool hit_aabb(Ray r, vec3 box_min, vec3 box_max, float t_min, float t_max) {
+    vec3 invDir = 1.0 / r.dir;
+    vec3 t0 = (box_min - r.origin) * invDir;
+    vec3 t1 = (box_max - r.origin) * invDir;
+    vec3 tsmall = min(t0, t1);
+    vec3 tbig = max(t0, t1);
+
+    float tmin = max(tsmall.x, max(tsmall.y, tsmall.z));
+    float tmax = min(tbig.x, min(tbig.y, tbig.z));
+
+    return tmax >= tmin && tmax >= t_min && tmin <= t_max;
+}
+
+
+bool hit_triangle(Ray r, vec3 v0, vec3 v1, vec3 v2, inout float t, inout vec3 normal) {
+    vec3 edge1 = v1 - v0;
+    vec3 edge2 = v2 - v0;
+    vec3 h = cross(r.dir, edge2);
+    float a = dot(edge1, h);
+
+    if (a > -0.00001 && a < 0.00001) return false; // Paralel
+    float f = 1.0 / a;
+    vec3 s = r.origin - v0;
+    float u = f * dot(s, h);
+    if (u < 0.0 || u > 1.0) return false;
+
+    vec3 q = cross(s, edge1);
+    float v = f * dot(r.dir, q);
+    if (v < 0.0 || u + v > 1.0) return false;
+
+    float current_t = f * dot(edge2, q);
+    if (current_t > T_MIN && current_t < t) {
+        t = current_t;
+        normal = normalize(cross(edge1, edge2));
+        return true;
+    }
+    return false;
+}
+
+float rand(vec2 co){
+    return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+void main() {
+    ivec2 pixel_coords = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 dims = imageSize(resultImage);
+    if (pixel_coords.x >= dims.x || pixel_coords.y >= dims.y) return;
+
+    // UV
+    float u = float(pixel_coords.x) / float(dims.x);
+    float v = float(dims.y - 1 - pixel_coords.y) / float(dims.y); // Y-flip
+
+    Ray r;
+    r.origin = cam.origin;
+    r.dir = normalize(cam.lower_left_corner + (u * cam.horizontal) + (v * cam.vertical) - cam.origin);
+
+    vec3 finalColor = vec3(0.0);
+
+    float closest_t = T_MAX;
+    int hit_idx = -1;
+    vec3 hit_normal = vec3(0.0);
+
+    int stack[64];
+    int stackPtr = 0;
+    stack[stackPtr++] = 0;
+
+    while(stackPtr > 0) {
+        int nodeIdx = stack[--stackPtr];
+        LinearBVHNode node = bvhBuf.nodes[nodeIdx];
+
+        if(hit_aabb(r, node.bbox_min, node.bbox_max, T_MIN, closest_t)) {
+            if(node.count < 0) {
+                int triIdx = -(node.data + 1);
+                Vertex v0 = triBuf.vertices[triIdx * 3 + 0];
+                Vertex v1 = triBuf.vertices[triIdx * 3 + 1];
+                Vertex v2 = triBuf.vertices[triIdx * 3 + 2];
+
+                if(hit_triangle(r, v0.pos, v1.pos, v2.pos, closest_t, hit_normal)) {
+                    hit_idx = triIdx;
+                }
+            } else {
+                stack[stackPtr++] = node.count; // Right Child Index
+                stack[stackPtr++] = node.data;  // Left Child Index
+            }
+        }
+    }
+
+    // Renk Hesaplama
+    if (hit_idx != -1) {
+        // Işık kaynağına göre basit gölgelendirme (Lambertian)
+        vec3 lightDir = normalize(vec3(1.0, 1.0, 0.5));
+        float diff = max(dot(hit_normal, lightDir), 0.2); // Ambient 0.2
+
+        Material mat = matBuf.materials[hit_idx];
+        finalColor = mat.albedo * diff;
+    } else {
+        //Sky
+        vec3 unit_dir = normalize(r.dir);
+        float t = 0.5 * (unit_dir.y + 1.0);
+        finalColor = mix(vec3(1.0, 1.0, 1.0), vec3(0.5, 0.7, 1.0), t);
+    }
+
+    imageStore(resultImage, pixel_coords, vec4(finalColor, 1.0));
+}
